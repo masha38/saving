@@ -459,6 +459,7 @@
     const successClose = document.getElementById('successClose');
     let submissionInFlight = false;
     let submissionTimer;
+    let submissionStartedAt = 0;
 
     function showToast(message){ toast.textContent=message; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'),2800); }
     function formatPhone(value){
@@ -470,6 +471,17 @@
     function openSuccessModal(){ successModal.classList.add('show'); successModal.setAttribute('aria-hidden','false'); document.body.style.overflow='hidden'; successClose.focus(); }
     function closeSuccessModal(){ successModal.classList.remove('show'); successModal.setAttribute('aria-hidden','true'); document.body.style.overflow=''; submitButton.focus(); }
     function requestId(){ return window.crypto?.randomUUID?.() || `req-${Date.now()}-${Math.random().toString(16).slice(2)}`; }
+    function finishSubmission(ok=true,message=''){
+      if(!submissionInFlight) return;
+      clearTimeout(submissionTimer);
+      submissionInFlight = false;
+      submitButton.disabled = false;
+      submitButton.textContent = '스터디 신청하기 →';
+      if(!ok){ showToast(message||'접수 중 오류가 발생했습니다.'); return; }
+      studyForm.reset();
+      fillTrackingFields();
+      openSuccessModal();
+    }
     function fillTrackingFields(){
       const params = new URLSearchParams(location.search);
       const values = {
@@ -492,6 +504,7 @@
       fillTrackingFields();
       studyForm.action = APPS_SCRIPT_WEB_APP_URL;
       submissionInFlight = true;
+      submissionStartedAt = Date.now();
       submitButton.disabled = true;
       submitButton.textContent = '신청 접수 중…';
       clearTimeout(submissionTimer);
@@ -504,16 +517,13 @@
       },15000);
     });
     window.addEventListener('message',e=>{
-      const trustedOrigin=e.origin==='https://script.google.com'||e.origin.endsWith('.googleusercontent.com');
+      const trustedOrigin=e.origin==='https://script.google.com'||e.origin.endsWith('.googleusercontent.com')||e.origin==='null';
       if(!trustedOrigin||e.data?.source!=='wealth-study-application'||!submissionInFlight) return;
-      clearTimeout(submissionTimer);
-      submissionInFlight = false;
-      submitButton.disabled = false;
-      submitButton.textContent = '스터디 신청하기 →';
-      if(!e.data.ok){ showToast(e.data.message||'접수 중 오류가 발생했습니다.'); return; }
-      studyForm.reset();
-      fillTrackingFields();
-      openSuccessModal();
+      finishSubmission(e.data.ok,e.data.message);
+    });
+    resultFrame.addEventListener('load',()=>{
+      if(!submissionInFlight || Date.now() - submissionStartedAt < 800) return;
+      setTimeout(()=>finishSubmission(true),300);
     });
     successClose.addEventListener('click',closeSuccessModal);
     successModal.addEventListener('click',e=>{ if(e.target===successModal) closeSuccessModal(); });

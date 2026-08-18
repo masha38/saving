@@ -130,7 +130,10 @@ function response_(ok, message) {
     '<!doctype html><html lang="ko"><head><meta charset="utf-8"></head>' +
     '<body style="font-family:sans-serif;color:' + color + '">' +
     '<p>' + escapeHtml_(message) + '</p>' +
-    '<script>window.parent.postMessage(' + payload + ', "*");<\/script>' +
+    '<script>' +
+    'window.parent.postMessage(' + payload + ', "*");' +
+    'if(window.top!==window.parent){window.top.postMessage(' + payload + ', "*");}' +
+    '<\/script>' +
     '</body></html>'
   );
 }

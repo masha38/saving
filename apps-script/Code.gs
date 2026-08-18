@@ -39,13 +39,14 @@ function doPost(e) {
     const cache = CacheService.getScriptCache();
     if (cache.get(data.requestId)) return response_(true, '이미 접수된 신청입니다.');
 
+    const receivedAt = new Date();
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
       const sheet = getSheet_();
       ensureHeaders_(sheet);
       sheet.appendRow([
-        new Date(), safe_(data.requestId), safe_(data.name), safe_(data.phone),
+        receivedAt, safe_(data.requestId), safe_(data.name), safe_(data.phone),
         safe_(data.interest), '동의', safe_(data.pageUrl), safe_(data.referrer),
         safe_(data.userAgent), safe_(data.utmSource), safe_(data.utmMedium),
         safe_(data.utmCampaign), safe_(data.utmContent), safe_(data.utmTerm),
@@ -55,6 +56,15 @@ function doPost(e) {
       cache.put(data.requestId, '1', 21600);
     } finally {
       lock.releaseLock();
+    }
+
+    // 알림 실패가 고객 신청 접수까지 되돌리지 않도록 별도로 처리합니다.
+    try {
+      console.log('카카오 알림 호출 시작:', data.requestId);
+      sendKakaoAlert_(data, receivedAt);
+      console.log('카카오 알림 호출 완료:', data.requestId);
+    } catch (kakaoError) {
+      console.error('카카오 알림 전송 실패:', kakaoError.stack || kakaoError);
     }
 
     return response_(true, '신청이 정상적으로 접수되었습니다.');
@@ -142,4 +152,145 @@ function escapeHtml_(value) {
   return String(value).replace(/[&<>"']/g, function (char) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
   });
+}
+
+function sendKakaoAlert_(data, receivedAt) {
+  const props = PropertiesService.getScriptProperties();
+  let accessToken = props.getProperty('KAKAO_ACCESS_TOKEN');
+
+  if (!accessToken) throw new Error('KAKAO_ACCESS_TOKEN이 설정되지 않았습니다.');
+
+  let result = sendKakaoMessageRequest_(accessToken, data, receivedAt);
+
+  if (result.statusCode === 401) {
+    console.log('카카오 Access Token 만료. 토큰을 갱신합니다.');
+    accessToken = refreshKakaoAccessToken_();
+    result = sendKakaoMessageRequest_(accessToken, data, receivedAt);
+  }
+
+  if (result.statusCode !== 200) {
+    throw new Error('카카오 메시지 전송 실패 (' + result.statusCode + '): ' + result.body);
+  }
+
+  const json = JSON.parse(result.body);
+  if (json.result_code !== 0) throw new Error('카카오 메시지 전송 실패: ' + result.body);
+
+  console.log('카카오 신규 DB 알림 전송 성공:', data.requestId);
+}
+
+function sendKakaoMessageRequest_(accessToken, data, receivedAt) {
+  const receivedTime = Utilities.formatDate(
+    receivedAt,
+    'Asia/Seoul',
+    'yyyy-MM-dd HH:mm:ss'
+  );
+  const message =
+    '🔔 글로벌자산 신규 DB\n\n' +
+    '👤 성함 : ' + data.name + '\n' +
+    '📞 연락처 : ' + data.phone + '\n' +
+    '🎯 관심분야 : ' + data.interest + '\n' +
+    '🕐 접수 : ' + receivedTime + '\n' +
+    '📌 상태 : 신규';
+  const template = {
+    object_type: 'text',
+    text: message,
+    link: {
+      web_url: 'https://masha38.github.io/saving/',
+      mobile_web_url: 'https://masha38.github.io/saving/'
+    }
+  };
+  const response = UrlFetchApp.fetch(
+    'https://kapi.kakao.com/v2/api/talk/memo/default/send',
+    {
+      method: 'post',
+      headers: { Authorization: 'Bearer ' + accessToken },
+      contentType: 'application/x-www-form-urlencoded;charset=utf-8',
+      payload: { template_object: JSON.stringify(template) },
+      muteHttpExceptions: true
+    }
+  );
+
+  return {
+    statusCode: response.getResponseCode(),
+    body: response.getContentText()
+  };
+}
+
+function refreshKakaoAccessToken_() {
+  const props = PropertiesService.getScriptProperties();
+  const restApiKey = props.getProperty('KAKAO_REST_API_KEY');
+  const refreshToken = props.getProperty('KAKAO_REFRESH_TOKEN');
+  const clientSecret = props.getProperty('KAKAO_CLIENT_SECRET');
+
+  if (!restApiKey) throw new Error('KAKAO_REST_API_KEY가 설정되지 않았습니다.');
+  if (!refreshToken) throw new Error('KAKAO_REFRESH_TOKEN이 설정되지 않았습니다.');
+
+  const payload = {
+    grant_type: 'refresh_token',
+    client_id: restApiKey,
+    refresh_token: refreshToken
+  };
+  if (clientSecret) payload.client_secret = clientSecret;
+
+  const response = UrlFetchApp.fetch(
+    'https://kauth.kakao.com/oauth/token',
+    {
+      method: 'post',
+      contentType: 'application/x-www-form-urlencoded;charset=utf-8',
+      payload: payload,
+      muteHttpExceptions: true
+    }
+  );
+  const statusCode = response.getResponseCode();
+  const body = response.getContentText();
+
+  if (statusCode !== 200) throw new Error('카카오 토큰 갱신 실패: ' + body);
+
+  const tokenData = JSON.parse(body);
+  if (!tokenData.access_token) throw new Error('새 Access Token이 없습니다.');
+
+  props.setProperty('KAKAO_ACCESS_TOKEN', tokenData.access_token);
+  if (tokenData.refresh_token) {
+    props.setProperty('KAKAO_REFRESH_TOKEN', tokenData.refresh_token);
+  }
+
+  console.log('카카오 Access Token 자동 갱신 완료');
+  return tokenData.access_token;
+}
+
+function testKakaoAlert() {
+  const data = {
+    requestId: 'kakao-test-' + Date.now(),
+    name: '카카오전송테스트',
+    phone: '010-1234-5678',
+    interest: '글로벌 자산관리'
+  };
+
+  sendKakaoAlert_(data, new Date());
+  console.log('카카오 테스트 최종 성공');
+}
+
+function testDoPost() {
+  const requestId = 'manual-test-' + Date.now();
+  const result = doPost({
+    parameter: {
+      request_id: requestId,
+      name: '테스트고객',
+      phone: '010-1234-5678',
+      interest: '글로벌 자산관리',
+      consent: '동의',
+      page_url: 'Apps Script 직접 테스트',
+      referrer: '',
+      user_agent: 'Apps Script testDoPost',
+      utm_source: 'manual-test',
+      utm_medium: '',
+      utm_campaign: '',
+      utm_content: '',
+      utm_term: '',
+      website: ''
+    }
+  });
+
+  console.log('테스트 요청 ID:', requestId);
+  console.log('doPost 반환값:', result.getContent());
 }

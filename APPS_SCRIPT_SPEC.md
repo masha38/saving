@@ -8,7 +8,7 @@
 - 전송 방식: HTML `<form method="post">` → Apps Script 웹앱
 - 응답 방식: 숨김 iframe으로 받아 현재 페이지를 유지
 
-Apps Script 웹앱은 `doPost(e)`로 폼 파라미터를 받고, 지정한 Google Sheet의 `스터디신청` 시트에 한 행을 추가합니다.
+Apps Script 웹앱은 `doPost(e)`로 폼 파라미터를 받고, 지정한 Google Sheet의 `스터디신청` 시트에 한 행을 추가한 뒤 카카오톡 나에게 보내기 알림을 전송합니다.
 
 ## 2. 요청 필드
 
@@ -47,11 +47,20 @@ Apps Script 웹앱은 `doPost(e)`로 폼 파라미터를 받고, 지정한 Googl
    ```
 
 4. 권한 요청을 승인합니다.
-5. `배포` → `새 배포` → 유형 `웹 앱`을 선택합니다.
-6. 실행 사용자는 본인, 액세스 권한은 신청자가 로그인 없이 접근 가능한 범위로 설정합니다.
-7. 배포된 `/exec` 웹앱 URL을 복사합니다. 테스트용 `/dev` URL은 사용하지 않습니다.
-8. `index.html` 하단의 `APPS_SCRIPT_WEB_APP_URL` 값에 `/exec` URL을 입력합니다.
-9. HTML을 GitHub Pages에 다시 배포한 뒤 테스트 신청을 1건 전송합니다.
+5. 프로젝트 설정의 스크립트 속성에 아래 값을 등록합니다. 토큰과 비밀키는 코드나 Git 저장소에 넣지 않습니다.
+
+   - `KAKAO_ACCESS_TOKEN`
+   - `KAKAO_REFRESH_TOKEN`
+   - `KAKAO_REST_API_KEY`
+   - `KAKAO_CLIENT_SECRET` (클라이언트 시크릿을 사용하는 경우)
+
+6. `testKakaoAlert()`를 실행해 카카오톡 나에게 보내기 알림을 확인합니다.
+7. `testDoPost()`를 실행해 Sheet 저장과 카카오 알림을 함께 확인합니다. `doPost()`는 요청 인자가 필요하므로 편집기에서 직접 실행하지 않습니다.
+8. `배포` → `새 배포` → 유형 `웹 앱`을 선택합니다.
+9. 실행 사용자는 본인, 액세스 권한은 신청자가 로그인 없이 접근 가능한 범위로 설정합니다.
+10. 배포된 `/exec` 웹앱 URL을 복사합니다. 테스트용 `/dev` URL은 사용하지 않습니다.
+11. `index.html` 하단의 `APPS_SCRIPT_WEB_APP_URL` 값에 `/exec` URL을 입력합니다.
+12. HTML을 GitHub Pages에 다시 배포한 뒤 테스트 신청을 1건 전송합니다.
 
 공식 참고: [Apps Script 웹앱](https://developers.google.com/apps-script/guides/web), [Spreadsheet 서비스](https://developers.google.com/apps-script/reference/spreadsheet/)
 
@@ -61,4 +70,5 @@ Apps Script 웹앱은 `doPost(e)`로 폼 파라미터를 받고, 지정한 Googl
 - Google Sheet 공유 권한은 담당자에게만 부여합니다.
 - Apps Script 실행 기록에서 오류를 확인합니다.
 - 웹앱 코드를 수정했다면 배포 관리에서 새 버전으로 다시 배포합니다.
+- 실제 랜딩 신청 실행 로그에서 `카카오 신규 DB 알림 전송 성공`을 확인합니다.
 - 스팸이 늘면 CAPTCHA 또는 별도 서버 검증을 추가합니다.
